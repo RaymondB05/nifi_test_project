@@ -1,4 +1,4 @@
-
+version: '3.3'
 
 volumes:
   nifi_registry_database:
@@ -21,40 +21,34 @@ networks:
 services:
 
   nifi-registry:
-    build: ./registry
+    image: apache/nifi-registry:${REGISTRY_IMAGE_TAG}
     container_name: nifi-registry
-    user: root
     ports:
-      - "${REGISTRY_PORT:-18080}:18080"
+      - "${REGISTRY_PORT}:18080"
     environment:
-      - NIFI_REGISTRY_WEB_HTTP_PORT=${REGISTRY_PORT:-18080}
+      - NIFI_REGISTRY_WEB_HTTP_PORT=${REGISTRY_PORT}
       - NIFI_REGISTRY_WEB_HTTP_HOST=0.0.0.0
     volumes:
       - nifi_registry_database:/opt/nifi-registry/nifi-registry-current/database
       - nifi_registry_flow_storage:/opt/nifi-registry/nifi-registry-current/flow_storage
-      - ./registry/backups:/backups
     networks:
       - nifi_network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:${REGISTRY_PORT:-18080}/nifi-registry"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
+    restart: unless-stopped
 
   nifi:
-    build: ./nifi
+    image: apache/nifi:${NIFI_IMAGE_TAG}
     container_name: nifi
-    user: root
     ports:
-      - "${NIFI_PORT:-8080}:8080"
+      - "${NIFI_PORT}:8443"
+      - "8080:8080"
     environment:
-      - SINGLE_USER_CREDENTIALS_USERNAME=${NIFI_USERNAME:-admin}
-      - SINGLE_USER_CREDENTIALS_PASSWORD=${NIFI_PASSWORD:-password123}
-      - NIFI_WEB_HTTP_PORT=${NIFI_PORT:-8080}
+      - SINGLE_USER_CREDENTIALS_USERNAME=${NIFI_USERNAME}
+      - SINGLE_USER_CREDENTIALS_PASSWORD=${NIFI_PASSWORD}
+      - NIFI_WEB_HTTPS_PORT=8443
+      - NIFI_WEB_HTTPS_HOST=0.0.0.0
+      - NIFI_WEB_HTTP_PORT=8080
       - NIFI_WEB_HTTP_HOST=0.0.0.0
-      - NIFI_WEB_PROXY_HOST=localhost:${NIFI_PORT:-8080}
-      - NIFI_CLUSTER_IS_NODE=false
+      - NIFI_WEB_PROXY_HOST=localhost:${NIFI_PORT},${NIFI_PUBLIC_DNS}:${NIFI_PORT}
     mem_limit: 4g
     volumes:
       - nifi_conf:/opt/nifi/nifi-current/conf
@@ -66,42 +60,21 @@ services:
       - nifi_python_extensions:/opt/nifi/nifi-current/python_extensions
       - nifi_state:/opt/nifi/nifi-current/state
       - nifi_logs:/opt/nifi/nifi-current/logs
-      - ./nifi/conf:/opt/nifi/nifi-current/extensions
-      - ./nifi/backups:/backups
     networks:
       - nifi_network
-    depends_on:
-      nifi-registry:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:${NIFI_PORT:-8080}/nifi"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
+    restart: unless-stopped
 
   nifi-toolkit:
-    build: ./toolkit
+    image: apache/nifi-toolkit:${TOOLKIT_IMAGE_TAG}
     container_name: nifi-toolkit
     entrypoint: /bin/bash
     stdin_open: true
     tty: true
-    user: root
     environment:
-      - NIFI_USERNAME=${NIFI_USERNAME:-admin}
-      - NIFI_PASSWORD=${NIFI_PASSWORD:-password123}
+      - NIFI_USERNAME=${NIFI_USERNAME}
+      - NIFI_PASSWORD=${NIFI_PASSWORD}
     volumes:
       - nifi_toolkit:/opt/nifi-toolkit
-      - ./toolkit/backups:/backups
-      - ./toolkit/scripts:/scripts:ro
     networks:
       - nifi_network
-    depends_on:
-      nifi:
-        condition: service_healthy
     restart: "no"
-    healthcheck:
-      test: ["CMD", "ls", "/opt/nifi-toolkit"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
