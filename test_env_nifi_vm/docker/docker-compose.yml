@@ -1,0 +1,90 @@
+version: '3.3'
+
+volumes:
+  nifi_registry_database:
+  nifi_registry_flow_storage:
+  nifi_database_repository:
+  nifi_flowfile_repository:
+  nifi_content_repository:
+  nifi_provenance_repository:
+  nifi_nar_extensions:
+  nifi_python_extensions:
+  nifi_conf:
+  nifi_state:
+  nifi_logs:
+  nifi_toolkit:
+
+networks:
+  nifi_network:
+    driver: bridge
+
+services:
+
+  nifi-registry:
+    build: ./registry
+    container_name: nifi-registry
+    user: root
+    ports:
+      - "${REGISTRY_PORT:-18080}:18080"
+    environment:
+      - NIFI_REGISTRY_WEB_HTTP_PORT=${REGISTRY_PORT:-18080}
+      - NIFI_REGISTRY_WEB_HTTP_HOST=0.0.0.0
+    volumes:
+      - nifi_registry_database:/opt/nifi-registry/nifi-registry-current/database
+      - nifi_registry_flow_storage:/opt/nifi-registry/nifi-registry-current/flow_storage
+      - ./registry/backups:/backups
+    networks:
+      - nifi_network
+    restart: unless-stopped
+
+  nifi:
+    build: ./nifi
+    container_name: nifi
+    user: root
+    ports:
+      - "${NIFI_PORT:-8080}:8080"
+    environment:
+      - SINGLE_USER_CREDENTIALS_USERNAME=${NIFI_USERNAME:-admin}
+      - SINGLE_USER_CREDENTIALS_PASSWORD=${NIFI_PASSWORD:-password123}
+      - NIFI_WEB_HTTP_PORT=${NIFI_PORT:-8080}
+      - NIFI_WEB_HTTP_HOST=0.0.0.0
+      - NIFI_WEB_PROXY_HOST=localhost:${NIFI_PORT:-8080}
+      - NIFI_CLUSTER_IS_NODE=false
+    mem_limit: 4g
+    volumes:
+      - nifi_conf:/opt/nifi/nifi-current/conf
+      - nifi_database_repository:/opt/nifi/nifi-current/database_repository
+      - nifi_flowfile_repository:/opt/nifi/nifi-current/flowfile_repository
+      - nifi_content_repository:/opt/nifi/nifi-current/content_repository
+      - nifi_provenance_repository:/opt/nifi/nifi-current/provenance_repository
+      - nifi_nar_extensions:/opt/nifi/nifi-current/nar_extensions
+      - nifi_python_extensions:/opt/nifi/nifi-current/python_extensions
+      - nifi_state:/opt/nifi/nifi-current/state
+      - nifi_logs:/opt/nifi/nifi-current/logs
+      - ./nifi/conf:/opt/nifi/nifi-current/extensions
+      - ./nifi/backups:/backups
+    networks:
+      - nifi_network
+    depends_on:
+      - nifi-registry
+    restart: unless-stopped
+
+  nifi-toolkit:
+    build: ./toolkit
+    container_name: nifi-toolkit
+    entrypoint: /bin/bash
+    stdin_open: true
+    tty: true
+    user: root
+    environment:
+      - NIFI_USERNAME=${NIFI_USERNAME:-admin}
+      - NIFI_PASSWORD=${NIFI_PASSWORD:-password123}
+    volumes:
+      - nifi_toolkit:/opt/nifi-toolkit
+      - ./toolkit/backups:/backups
+      - ./toolkit/scripts:/scripts:ro
+    networks:
+      - nifi_network
+    depends_on:
+      - nifi
+    restart: "no"
